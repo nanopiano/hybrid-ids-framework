@@ -133,17 +133,6 @@ The G-KDE result is not a “zero-day” guarantee. It establishes detection aga
 - [ ] Benchmark inference on gateway-class hardware.
 - [ ] Add adversarial robustness testing.
 
-## Citation
-
-```text
-N. Ahmad, M. Ansari, A. AlYammahi, J. AlMekha, M. Fahmi,
-“Two-Tier Authentication Security Architecture for IoMT-Based
-Remote Patient Monitoring (RPM) Systems Using Machine Learning and
-Quantum Key Distribution,”
-Rochester Institute of Technology, Dubai, 2026.
-```
-
-Verify author names and publication details against the final accepted manuscript.
 
 ## License
 
