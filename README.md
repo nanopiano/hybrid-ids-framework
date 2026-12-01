@@ -92,7 +92,6 @@ Random Forest, AdaBoost, and bagged decision trees produce multiclass prediction
 - Uses a ten-record sliding window over adjacent rows.
 - Trains and evaluates on the MQTT benign/attack subset.
 
-> The sequence order is based on adjacent filtered rows. The notebook does not use a verified flow or session timestamp, so the resulting sequences should not be assumed to represent true chronological sessions.
 
 ## Results
 
