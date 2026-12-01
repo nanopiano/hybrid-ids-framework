@@ -1,166 +1,150 @@
 # AUTH_IDS
 
-**Multi-model intrusion detection for IoMT authentication attacks — Ensemble + G-KDE + LSTM fused via OR-logic.**
-CREATED IN APRIL 2026
+**Reproducible multi-model intrusion detection for IoMT authentication traffic — Ensemble + G-KDE + LSTM.**
 
-This is the Tier 2 detection layer from a two-tier authentication security architecture proposed for IoMT-based Remote Patient Monitoring (RPM) systems. Tier 1 (not in this repo) covers device-to-gateway authentication using physical-layer behavior and federated learning. Tier 2, implemented here, sits at the gateway-to-backend link and detects attacks in network traffic using machine learning.
+> **Scope:** This repository implements and evaluates the Tier 2 detection layer of a two-tier IoMT authentication architecture. Tier 1 and quantum key-exchange components are not implemented here.
 
-## Table of Contents
-
-- [Overview](#overview)
-- [Project Structure](#project-structure)
-- [Getting Started](#getting-started)
-- [Methodology](#methodology)
-- [Results](#results)
-- [Limitations](#limitations)
-- [Roadmap](#roadmap)
-- [Citation](#citation)
-- [Acknowledgments](#acknowledgments)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nanopiano/AUTH_IDS/blob/main/auth_ids.ipynb)
 
 ## Overview
 
-Three models, each with a different strength, run in parallel and are combined with OR-logic so that a flag from any one of them is enough to escalate a session:
+AUTH_IDS compares three complementary detection approaches:
 
-- **Ensemble (RF + AdaBoost + Bagging)** — hard-voting classifier for known multi-protocol attack types
-- **G-KDE** — density-based anomaly detector, trained on benign traffic only, for zero-day coverage
-- **LSTM** — sequence model trained on MQTT traffic to catch temporal attack patterns invisible at the single-flow level
+- **Hard-voting ensemble:** Random Forest, AdaBoost, and bagged decision trees for known attack classes.
+- **G-KDE detector:** Gaussian Kernel Density Estimation fitted only on benign training traffic.
+- **LSTM detector:** Temporal sequence modeling on the MQTT benign/attack subset.
 
-The design priority is minimizing false negatives over false positives — in a clinical RPM context, a missed attack is a patient-safety issue, while a false positive only costs a re-authentication check.
+The experimental fusion uses OR-logic: a flow is classified as an attack if any component predicts an attack. This favors attack detection at the cost of additional false positives.
 
-> Tier 1 (federated device authentication) and the PQC/QKD key-exchange components from the paper are **not implemented** in this repo — they're architectural proposals evaluated separately, not in code.
+## Repository Structure
 
-## Project Structure
-
-```
+```text
 AUTH_IDS/
-├── notebook.ipynb    # Data loading, preprocessing, model training, evaluation, interpretability
-└── README.md
+├── auth_ids.ipynb
+├── README.md
+├── LICENSE
+└── Results/
+    ├── model_comparison.csv
+    ├── shap_summary.png
+    └── final_comparison - final_comparison.pdf
 ```
 
-No `dataset/` folder is committed to this repo — see [Dataset Setup](#dataset-setup) below.
+## Reproduce the Experiment
 
-## Getting Started
+### 1. Download the dataset
 
-### Prerequisites
+Use the public [CICIoMT2024 dataset](https://www.unb.ca/cic/datasets/iomt-dataset-2024.html).
 
-```bash
-pip install numpy pandas matplotlib seaborn scikit-learn tensorflow shap jupyter
-```
+Download the train/test `.pcap.csv` files for:
 
-No GPU required — all three models train and run on CPU.
-
-### Dataset Setup
-
-This project uses **[CICIoMT2024](https://www.unb.ca/cic/datasets/iomt-dataset-2024.html)** (Canadian Institute for Cybersecurity), a real multi-protocol IoMT capture covering Wi-Fi, BLE, and MQTT traffic.
-
-The notebook works from a 9-file subset, relabeled into 5 classes:
-
-| Source files | Label |
+| Label | Source files |
 |---|---|
-| Benign | `benign` |
-| ARP_Spoofing | `spoofing` |
-| MQTT-DDoS / MQTT-DoS Connect Flood | `mqtt_auth_attack` |
-| Recon-Port_Scan, Recon-OS_Scan, Recon-VulScan | `recon` |
-| TCP_IP-DDoS-SYN, TCP_IP-DoS-SYN | `syn_attack` |
+| Benign | `Benign_train.pcap.csv`, `Benign_test.pcap.csv` |
+| ARP spoofing | `ARP_Spoofing_train.pcap.csv`, `ARP_Spoofing_test.pcap.csv` |
+| MQTT attack | `MQTT-DDoS-Connect_Flood_*`, `MQTT-DoS-Connect_Flood_*` |
+| Reconnaissance | `Recon-Port_Scan_*`, `Recon-OS_Scan_*`, `Recon-VulScan_*` |
+| SYN attack | `TCP_IP-DDoS-SYN1_train.pcap.csv`, `TCP_IP-DDoS-SYN_test.pcap.csv`, `TCP_IP-DoS-SYN1_train.pcap.csv`, `TCP_IP-DoS-SYN_test.pcap.csv` |
 
-1. Download the relevant `.pcap.csv` files from the CIC dataset page.
-2. Create a `dataset/` folder locally (already in `.gitignore` — it won't get committed).
-3. Drop the files in there before running the notebook.
+### 2. Run in Colab
 
-### Usage
+1. Open the [notebook](https://colab.research.google.com/github/nanopiano/AUTH_IDS/blob/main/auth_ids.ipynb).
+2. Upload or mount the dataset in Google Drive.
+3. Set `base_path` to the directory containing the downloaded files.
+4. Run all cells from top to bottom.
+
+### 3. Run locally
 
 ```bash
-jupyter notebook notebook.ipynb
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install numpy pandas matplotlib seaborn scikit-learn tensorflow shap jupyter
+jupyter notebook auth_ids.ipynb
 ```
 
-Run top to bottom: data loading/merging → preprocessing → ensemble → G-KDE → LSTM → fusion → evaluation/SHAP.
+Change `base_path` in the notebook from the Colab Google Drive path to your local dataset directory.
+
+Dataset files are not committed because the dataset is distributed separately and is too large for the repository.
 
 ## Methodology
 
-### 1. Data Preprocessing
+### Data Preparation
 
-- Merge individual attack/benign files into single train and test DataFrames
-- Label each record by source file (`spoofing`, `mqtt_auth_attack`, `recon`, `syn_attack`, `benign`), plus a derived binary `benign`/`attack` target
-- Clean numeric features (coerce types, zero out NaN/inf)
-- Standardize features with `StandardScaler`
-- Encode labels with `LabelEncoder`
+- Preserves the original dataset train/test split.
+- Assigns source files to `benign`, `spoofing`, `mqtt_auth_attack`, `recon`, or `syn_attack`.
+- Converts numeric features to numeric values and replaces invalid values with zero.
+- Fits `StandardScaler` only on training data.
+- Excludes `label` and `source_file` from model inputs.
 
-### 2. Detection Models
+### Ensemble
 
-**Ensemble Classifier**
-- Random Forest + AdaBoost + Bagging (Decision Tree base estimators)
-- Trained on the full multi-class feature set
-- Combined via hard/majority voting
-- Strongest on known, structurally distinctive attacks (floods, scans)
+Random Forest, AdaBoost, and bagged decision trees produce multiclass predictions. A majority vote produces the final class; AdaBoost acts as the tie-breaker.
 
-**G-KDE Anomaly Detector**
-- Fit exclusively on benign traffic — no attack labels used
-- Feature set narrowed to the top features by Random Forest importance
-- Anomaly threshold set at the 5th percentile of benign validation scores
-- Output: 0 = benign, 1 = anomaly
-- Provides zero-day coverage the ensemble can't offer
+### G-KDE
 
-**LSTM (Temporal Model)**
-- Trained only on the MQTT benign/attack subset
-- Input reshaped into sliding-window sequences
-- Stacked LSTM layers + Dropout → Dense output with sigmoid activation
-- Targets attacks (e.g. slow auth flooding) that look normal in any single record but not across a sequence
+- Uses only benign training samples.
+- Uses the ten features with the highest Random Forest importance.
+- Selects the threshold from benign training data rather than the test set.
+- Uses the 5th percentile of benign validation scores as the threshold.
+- Flags records with KDE scores below the threshold as anomalies.
 
-### 3. Fusion Strategy
+### LSTM
 
-OR-logic across all three binary outputs: if **any** model flags "attack," the fused result is "attack." This trades a higher false-positive rate for a lower false-negative rate — the explicit design choice for a clinical deployment context.
+- Uses a ten-record sliding window over adjacent rows.
+- Trains and evaluates on the MQTT benign/attack subset.
 
-### 4. Evaluation
-
-Each model, and the fused system, is scored with:
-- Accuracy, Precision, Recall, F1
-- False Positive Rate (FPR), False Negative Rate (FNR)
-- AUC / ROC curves
-- Confusion matrices
-
-### 5. Interpretability
-
-SHAP values are computed on the Random Forest component to identify which traffic features drive each attack-type prediction — useful for audit trails in a regulated healthcare setting.
+> The sequence order is based on adjacent filtered rows. The notebook does not use a verified flow or session timestamp, so the resulting sequences should not be assumed to represent true chronological sessions.
 
 ## Results
 
-| Component | Coverage | Binary FPR | Binary FNR |
-|---|---|---|---|
-| Ensemble (RF + AdaBoost + Bagging) | Known multi-protocol attacks | 0.0123 | 0.0027 |
-| G-KDE | Any deviation from normal (zero-day) | 0.0469 | 0.0125 |
-| LSTM (MQTT subset) | Temporal auth-flood patterns | 0.0000 | 0.0001 |
-| **Combined OR-logic** | All of the above | **0.0557** | **0.0022** |
+The committed comparison artifacts are:
 
-Ensemble binary AUC: **0.9998**. The combined FNR is lower than any individual component — the three models have largely non-overlapping failure modes, so fusing them closes gaps no single model covers alone.
+- [`Results/model_comparison.csv`](Results/model_comparison.csv)
+- [`Results/shap_summary.png`](Results/shap_summary.png)
+- [`Results/final_comparison - final_comparison.pdf`](Results/final_comparison%20-%20final_comparison.pdf)
 
-**Notable weak point:** ARP spoofing (ensemble FNR ≈ 19.7% on that class). Spoofing injects a small number of forged packets rather than flooding traffic, so it doesn't trigger the volume/flag anomalies flow-level features are good at catching. G-KDE catches a portion of these misses through density deviation rather than class-boundary separation, and the LSTM exists specifically to cover temporal gaps like this on MQTT traffic.
+![SHAP feature summary](Results/shap_summary.png)
+
+| Component | Evaluation Scope | Binary FPR | Binary FNR |
+|---|---|---:|---:|
+| Ensemble | Full test set | See `model_comparison.csv` | See `model_comparison.csv` |
+| G-KDE | Full test set | ~0.0811 | ~0.7135 |
+| LSTM | MQTT subset | ~0.0000 | ~0.0001 |
+| OR-fusion | Full test set | See `model_comparison.csv` | See `model_comparison.csv` |
+
+The G-KDE result is not a “zero-day” guarantee. It establishes detection against this dataset’s benign distribution only.
 
 ## Limitations
 
-- Evaluated on a 9-file CICIoMT2024 subset, not the full attack taxonomy
-- Spoofing is the smallest, most imbalanced class in the subset
-- LSTM coverage is MQTT v3.1.1 only — no BLE, Wi-Fi, recon, SYN, or MQTT v5.0 sequences
-- All training/inference run on CPU infrastructure, not real IoMT gateway hardware
-- No adversarial robustness testing — evaluated attacks make no attempt to evade detection
+- The notebook reports 808,395 training records and 382,880 test records.
+- LSTM metrics cover only the MQTT/benign subset.
+- The current sequence construction may not represent real protocol sessions.
+- ARP spoofing remains difficult for the current feature set.
+- Strong aggregate metrics may reflect dataset structure and require additional leakage analysis.
+- Cross-validation, confidence intervals, and repeated training runs are not yet reported.
+- This is a research prototype, not a production intrusion-prevention system.
 
 ## Roadmap
 
-- [ ] Add ARP-specific header features (sender/target MAC + IP) as a pre-filter to close the spoofing gap
-- [ ] Extend LSTM temporal coverage to BLE and Wi-Fi sequences
-- [ ] Benchmark inference on real gateway-class hardware (e.g. Raspberry Pi, ARM Cortex)
-- [ ] Adversarial robustness testing against an informed attacker
+- [ ] Prevent flow leakage between training and test data.
+- [ ] Add verified session identifiers and timestamps.
+- [ ] Improve ARP spoofing detection with packet-header features.
+- [ ] Add dataset checksum verification and setup automation.
+- [ ] Add unit tests for preprocessing and fusion.
+- [ ] Benchmark inference on gateway-class hardware.
+- [ ] Add adversarial robustness testing.
 
 ## Citation
 
-```
+```text
 N. Ahmad, M. Ansari, A. AlYammahi, J. AlMekha, M. Fahmi,
-"Two-Tier Authentication Security Architecture for IoMT-Based Remote Patient Monitoring (RPM)
-Systems Using Machine Learning and Quantum Key Distribution,"
+“Two-Tier Authentication Security Architecture for IoMT-Based
+Remote Patient Monitoring (RPM) Systems Using Machine Learning and
+Quantum Key Distribution,”
 Rochester Institute of Technology, Dubai, 2026.
 ```
 
-## Acknowledgments
+Verify author names and publication details against the final accepted manuscript.
 
-- Hard-voting ensemble structure: Alharbi et al. (2025)
-- G-KDE anomaly detection approach: Zachos et al. (2025)
-- Temporal MQTT modeling: Lakshminarayana and Thilagam (2026)
+## License
+
+Released under the [MIT License](LICENSE).shminarayana and Thilagam (2026)
